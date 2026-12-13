@@ -45,7 +45,22 @@ window.__ModuleLoader__.load({
 [data-memo-empty]{font-size:11.5px;color:var(--dsw-alias-label-secondary);text-align:center;padding:18px 6px;line-height:1.6}
 [data-memo-edit]{width:100%;box-sizing:border-box;font:inherit;font-size:12.5px;line-height:1.55;resize:vertical;min-height:44px;border:1px solid var(--dsw-alias-brand-primary);border-radius:6px;background:transparent;color:inherit;padding:4px 6px;outline:none}
 [data-memo-hint]{font-size:10.5px;color:var(--dsw-alias-label-secondary);opacity:.8}
+[data-memo-note][data-done]{padding:4px 7px;gap:5px;border-radius:8px}
+[data-memo-note][data-done] [data-memo-text]{font-size:11.5px;line-height:1.4}
+[data-memo-note][data-done] [data-memo-acts]{flex-direction:row}
+[data-memo-clamp]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+[data-memo-more]{font-size:10.5px;color:var(--dsw-alias-brand-primary);cursor:pointer;background:none;border:0;padding:0;align-self:flex-start;line-height:1.2}
+[data-memo-stats]{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:6px;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
+[data-memo-warn]{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:10.5px;color:var(--dsw-alias-state-warn-primary);line-height:1.5}
 `
+
+    const COST_LIMIT = 1
+    const FOLD_LIMIT = 5
+
+    function fmtNum(n) {
+      const v = Number(n) || 0
+      return v >= 10000 ? (v / 10000).toFixed(1) + ' 万' : String(v)
+    }
 
     async function api(body) {
       const res = await fetch('/memo/api', body === undefined
@@ -149,6 +164,67 @@ window.__ModuleLoader__.load({
       const [color, setColor] = useState('amber')
       const [editing, setEditing] = useState('')
       const [trash, setTrash] = useState(false)
+      const [openIds, setOpenIds] = useState({})
+      const [stats, setStats] = useState(null)
+      const sessionKey = scope === 'session' ? sessionId : ''
+
+      // 本会话的成本与节俭收益：两个插件都提供只读快照，装没装都能跑。
+      useEffect(() => {
+        let alive = true
+        if (!sessionKey) { setStats(null); return }
+        setStats(null)
+        void (async () => {
+          const out = { cost: 0, turns: 0, cacheHit: null, folds: 0, chars: 0 }
+          try {
+            const res = await fetch(`/token-ledger/api?days=30&summary=1&session=${encodeURIComponent(sessionKey)}`, { credentials: 'same-origin' })
+            const json = await res.json()
+            if (json && json.ok) {
+              out.cost = Number(json.totals?.cost) || 0
+              out.turns = Number(json.bySession?.[0]?.turns) || 0
+              const read = Number(json.totals?.cacheRead) || 0
+              const unc = Number(json.totals?.uncached) || 0
+              out.cacheHit = read + unc > 0 ? read / (read + unc) : null
+            }
+          } catch { /* 没装用量明细：只显示折叠 */ }
+          try {
+            const res2 = await fetch(`/frugal/api?session=${encodeURIComponent(sessionKey)}`, { credentials: 'same-origin' })
+            const json2 = await res2.json()
+            if (json2 && json2.ok) {
+              out.folds = Number(json2.stats?.session?.folds ?? 0)
+              out.chars = Number(json2.stats?.session?.chars ?? 0)
+            }
+          } catch { /* 没装节俭：留 0 */ }
+          if (alive) setStats(out)
+        })()
+        return () => { alive = false }
+      }, [sessionKey, notes.length])
+
+      const toggleOpen = useCallback((id) => {
+        setOpenIds((prev) => ({ ...prev, [id]: !prev[id] }))
+      }, [])
+
+      const hasCause = notes.some((n) => n.scope === 'session' && n.sessionId === sessionId
+        && !n.deletedAt && n.text.startsWith('【成本归因】'))
+      const suggestCause = Boolean(stats) && scope === 'session'
+        && stats.cost >= COST_LIMIT && stats.folds >= FOLD_LIMIT && !hasCause
+
+      const writeReview = async () => {
+        if (!stats || !sessionId) return
+        const stamp = new Date().toISOString().slice(0, 10)
+        const parts = [`${stats.turns} 轮`, `¥${stats.cost.toFixed(2)}`]
+        if (stats.folds) parts.push(`折叠 ${stats.folds} 次省 ${fmtNum(stats.chars)} 字符`)
+        if (stats.cacheHit != null) parts.push(`缓存命中 ${Math.round(stats.cacheHit * 100)}%`)
+        await write({ op: 'add', scope: 'session', sessionId, color: 'blue', text: `【成本复盘】${parts.join(' · ')}（${stamp}）\n原因：` })
+      }
+
+      const writeCause = async () => {
+        if (!stats || !sessionId) return
+        const stamp = new Date().toISOString().slice(0, 10)
+        await write({
+          op: 'add', scope: 'session', sessionId, color: 'gray',
+          text: `【成本归因】¥${stats.cost.toFixed(2)} · ${stats.turns} 轮 · 折叠 ${stats.folds} 次省 ${fmtNum(stats.chars)} 字符（${stamp}）\n建议：拆会话 / 查询只给结论 / 大文件用 offset 读`,
+        })
+      }
 
       const visible = notes.filter((n) => {
         if (scope === 'wall' ? n.scope !== 'wall' : !(n.scope === 'session' && n.sessionId === sessionId)) return false
@@ -234,22 +310,47 @@ window.__ModuleLoader__.load({
                         onSave: async (text) => { setEditing(''); await write({ op: 'update', id: n.id, text }) },
                         onCancel: () => setEditing(''),
                       })
-                    : h('div', {
-                        'data-memo-text': '',
-                        title: '点击编辑',
-                        onClick: () => { if (!trash) setEditing(n.id) },
-                      }, n.text)),
+                    : h(React.Fragment, null,
+                        h('div', {
+                          'data-memo-text': '',
+                          'data-memo-clamp': n.done && !openIds[n.id] && (n.text.length > 80 || n.text.includes('\n')) ? '' : undefined,
+                          title: n.done ? '点击展开/收起' : '点击编辑',
+                          onClick: () => {
+                            if (trash) return
+                            if (n.done) { if (n.text.length > 80 || n.text.includes('\n')) toggleOpen(n.id) }
+                            else setEditing(n.id)
+                          },
+                        }, n.text),
+                        n.done && (n.text.length > 80 || n.text.includes('\n'))
+                          ? h('button', {
+                              'data-memo-more': '',
+                              onClick: (e) => { e.stopPropagation(); toggleOpen(n.id) },
+                            }, openIds[n.id] ? '收起' : '展开')
+                          : null)),
                 h('div', { 'data-memo-acts': '' },
                   trash
                     ? h(React.Fragment, null,
                         h('button', { 'data-memo-ico': '', title: '恢复', onClick: () => write({ op: 'restore', id: n.id }) }, '↩'),
                         h('button', { 'data-memo-ico': '', title: '永久删除', onClick: () => write({ op: 'purge', id: n.id }) }, '✕'))
                     : h(React.Fragment, null,
+                        h('button', { 'data-memo-ico': '', title: '编辑', onClick: () => setEditing(n.id) }, '✎'),
                         h('button', { 'data-memo-ico': '', 'data-on': n.pinned ? '' : undefined, title: n.pinned ? '取消置顶' : '置顶', onClick: () => write({ op: 'update', id: n.id, pinned: !n.pinned }) }, '📌'),
                         h('button', { 'data-memo-ico': '', 'data-on': n.done ? '' : undefined, title: n.done ? '取消完成' : '标记完成', onClick: () => write({ op: 'update', id: n.id, done: !n.done }) }, '✓'),
                         h('button', { 'data-memo-ico': '', title: '引用到输入框', onClick: () => quote(n) }, '⤴'),
                         h('button', { 'data-memo-ico': '', title: '移入回收站', onClick: () => write({ op: 'remove', id: n.id }) }, '🗑'))))),
           trash && trashCount ? h('button', { 'data-memo-btn': '', style: { alignSelf: 'center' }, onClick: () => write({ op: 'emptyTrash' }) }, '清空回收站') : null),
+        scope === 'session' && stats
+          ? h('div', { 'data-memo-stats': '' },
+              h('span', null, `${stats.turns} 轮 · ¥${stats.cost.toFixed(2)}`),
+              stats.folds ? h('span', null, `折叠 ${stats.folds} 次 · 省 ${fmtNum(stats.chars)} 字符`) : null,
+              stats.cacheHit != null ? h('span', null, `缓存命中 ${Math.round(stats.cacheHit * 100)}%`) : null,
+              h('button', { 'data-memo-btn': '', title: '把这组数字写成一条便签', onClick: writeReview }, '复盘'))
+          : null,
+        suggestCause
+          ? h('div', { 'data-memo-warn': '' },
+              h('span', null, `这个会话 ¥${stats.cost.toFixed(2)}、折叠 ${stats.folds} 次，多半花在输出体积上。`),
+              h('button', { 'data-memo-btn': '', onClick: writeCause }, '记归因'))
+          : null,
         h('div', { 'data-memo-hint': '' }, '点击正文可改字，⤴ 把这条引用进输入框，Ctrl+Enter 发送。'))
     }
 

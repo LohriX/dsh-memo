@@ -1,8 +1,8 @@
 // dsh-memo —— 宿主半边：便签 JSON 存储 + /memo/api 数据接口 + memo 工具
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { randomUUID } from 'node:crypto'
+import { jsonRoute, jsonStore, readJsonBody, sendJson, urlOf } from './lib/kit.js'
 
 export const name = 'dsh-memo'
 export const inject = ['tools', 'webServer']
@@ -16,37 +16,32 @@ const fileOf = () => join(dirOf(), 'notes.json')
 const empty = () => ({ version: 1, notes: [] })
 
 function normalize(raw) {
-  const text = typeof raw.text === 'string' ? raw.text.slice(0, MAX_TEXT) : ''
+  if (!raw || !Array.isArray(raw.notes)) return empty()
   return {
-    id: String(raw.id),
-    scope: raw.scope === 'session' ? 'session' : 'wall',
-    sessionId: raw.scope === 'session' && typeof raw.sessionId === 'string' ? raw.sessionId : undefined,
-    text,
-    color: COLORS.has(raw.color) ? raw.color : 'amber',
-    pinned: raw.pinned === true,
-    done: raw.done === true,
-    createdAt: Number(raw.createdAt) || Date.now(),
-    updatedAt: Number(raw.updatedAt) || Number(raw.createdAt) || Date.now(),
-    deletedAt: typeof raw.deletedAt === 'number' ? raw.deletedAt : undefined,
+    version: 1,
+    notes: raw.notes
+      .filter((n) => n && typeof n.id === 'string')
+      .slice(-MAX_NOTES)
+      .map((item) => {
+        const text = typeof item.text === 'string' ? item.text.slice(0, MAX_TEXT) : ''
+        const scope = item.scope === 'session' ? 'session' : 'wall'
+        return {
+          id: String(item.id),
+          scope,
+          sessionId: scope === 'session' && typeof item.sessionId === 'string' ? item.sessionId : undefined,
+          text,
+          color: COLORS.has(item.color) ? item.color : 'amber',
+          pinned: item.pinned === true,
+          done: item.done === true,
+          createdAt: Number(item.createdAt) || Date.now(),
+          updatedAt: Number(item.updatedAt) || Number(item.createdAt) || Date.now(),
+          deletedAt: typeof item.deletedAt === 'number' ? item.deletedAt : undefined,
+        }
+      }),
   }
 }
 
-async function load() {
-  try {
-    const raw = JSON.parse(await readFile(fileOf(), 'utf8'))
-    if (!raw || !Array.isArray(raw.notes)) return empty()
-    return { version: 1, notes: raw.notes.filter((n) => n && typeof n.id === 'string').slice(-MAX_NOTES).map(normalize) }
-  } catch {
-    return empty()
-  }
-}
-
-async function save(state) {
-  await mkdir(dirOf(), { recursive: true })
-  const tmp = fileOf() + '.tmp'
-  await writeFile(tmp, JSON.stringify(state, null, 2), 'utf8')
-  await rename(tmp, fileOf())
-}
+const store = jsonStore({ file: fileOf, empty, normalize })
 
 function find(state, id) {
   return state.notes.find((n) => n.id === id)
@@ -115,34 +110,11 @@ function mutate(state, body) {
   return '未知操作：' + op
 }
 
-function sendJson(res, code, data) {
-  res.writeHead(code, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
-  res.end(JSON.stringify(data))
-}
-
-function readBody(req) {
-  return new Promise((resolve, reject) => {
-    let size = 0
-    const chunks = []
-    req.on('data', (chunk) => {
-      size += chunk.length
-      if (size > 512 * 1024) { reject(new Error('请求体过大')); req.destroy(); return }
-      chunks.push(chunk)
-    })
-    req.on('end', () => {
-      try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}) }
-      catch { reject(new Error('请求体不是合法 JSON')) }
-    })
-    req.on('error', reject)
-  })
-}
-
 function summarize(notes, scope, sessionId, includeDone) {
-  const list = notes
+  return notes
     .filter((n) => n.scope === scope && (scope === 'wall' || n.sessionId === sessionId) && !n.deletedAt)
     .filter((n) => includeDone || !n.done)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt - a.createdAt)
-  return list
 }
 
 const RESULT_SCHEMA = {
@@ -173,6 +145,8 @@ function describe(note) {
   return `${note.pinned ? '📌 ' : ''}${note.done ? '[x] ' : '[ ] '}${note.text}（${note.color}，id=${note.id.slice(0, 8)}）`
 }
 
+const brief = (list) => list.map((n) => ({ id: n.id, text: n.text, color: n.color, pinned: n.pinned, done: n.done }))
+
 export function apply(ctx) {
   if (ctx.tools) {
     ctx.effect(() => ctx.tools.register({
@@ -199,7 +173,7 @@ export function apply(ctx) {
         render: (_args, value) => [{ type: 'text', text: value.message }],
       },
       async execute(args) {
-        const state = await load()
+        const state = await store.read()
         const action = String(args?.action || 'list')
         if (action === 'list') {
           const list = summarize(state.notes, 'wall', undefined, args?.includeDone === true)
@@ -207,15 +181,15 @@ export function apply(ctx) {
             message: list.length
               ? `便签墙有 ${list.length} 条：\n` + list.map(describe).join('\n')
               : '便签墙是空的。',
-            notes: list.map((n) => ({ id: n.id, text: n.text, color: n.color, pinned: n.pinned, done: n.done })),
+            notes: brief(list),
           }
         }
         if (action === 'add') {
           if (!clean(args?.text).trim()) throw new Error('text 不能为空')
           const error = mutate(state, { op: 'add', scope: 'wall', text: args.text, color: args.color })
           if (error) throw new Error(error)
-          await save(state)
-          return { message: '已添加到便签墙。', notes: summarize(state.notes, 'wall', undefined, true).map((n) => ({ id: n.id, text: n.text, color: n.color, pinned: n.pinned, done: n.done })) }
+          await store.write(state)
+          return { message: '已添加到便签墙。', notes: brief(summarize(state.notes, 'wall', undefined, true)) }
         }
         const rawId = String(args?.id || '')
         const note = state.notes.find((n) => n.id === rawId || n.id.startsWith(rawId))
@@ -224,38 +198,32 @@ export function apply(ctx) {
           ? mutate(state, { op: 'remove', id: note.id })
           : mutate(state, { op: 'update', id: note.id, text: args?.text, color: args?.color, pinned: args?.pinned, done: args?.done })
         if (error) throw new Error(error)
-        await save(state)
+        await store.write(state)
         return {
           message: action === 'delete' ? '已移入回收站。' : '已更新。',
-          notes: summarize(state.notes, 'wall', undefined, true).map((n) => ({ id: n.id, text: n.text, color: n.color, pinned: n.pinned, done: n.done })),
+          notes: brief(summarize(state.notes, 'wall', undefined, true)),
         }
       },
     }), 'dsh-memo: memo 工具')
   }
 
   if (!ctx.webServer) return
-  ctx.effect(() => ctx.webServer.register({
-    kind: 'prefix',
+  jsonRoute(ctx, 'dsh-memo: /memo/api', {
     path: '/memo',
-    auth: 'required',
     handler: async (req, res) => {
-      try {
-        const url = new URL(`http://${String(req.headers?.host || '127.0.0.1')}${String(req.url || '/')}`)
-        if (url.pathname !== '/memo/api') return sendJson(res, 404, { ok: false, message: 'not found' })
-        if (req.method === 'GET') {
-          const state = await load()
-          return sendJson(res, 200, { ok: true, notes: state.notes })
-        }
-        if (req.method !== 'POST') return sendJson(res, 405, { ok: false, message: 'method not allowed' })
-        const body = await readBody(req)
-        const state = await load()
-        const error = mutate(state, body)
-        if (error) return sendJson(res, 400, { ok: false, message: error })
-        await save(state)
+      const url = urlOf(req)
+      if (url.pathname !== '/memo/api') return sendJson(res, 404, { ok: false, message: 'not found' })
+      if (req.method === 'GET') {
+        const state = await store.read()
         return sendJson(res, 200, { ok: true, notes: state.notes })
-      } catch (error) {
-        return sendJson(res, 500, { ok: false, message: String(error?.message || error) })
       }
+      if (req.method !== 'POST') return sendJson(res, 405, { ok: false, message: 'method not allowed' })
+      const body = await readJsonBody(req)
+      const state = await store.read()
+      const error = mutate(state, body)
+      if (error) return sendJson(res, 400, { ok: false, message: error })
+      await store.write(state)
+      return sendJson(res, 200, { ok: true, notes: state.notes })
     },
-  }), 'dsh-memo: /memo/api')
+  })
 }
