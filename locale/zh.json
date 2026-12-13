@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "便签",
+    "description": "右侧栏的便签墙与本会话备忘：置顶、搜索、六色、勾选完成、回收站、Markdown 导出，一键把便签引用进输入框；数据存本机 JSON，另带一个 memo 工具供 agent 读写便签墙。",
+    "detail": "docs/DETAIL.md"
+  }
+}

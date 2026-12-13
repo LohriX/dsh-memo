@@ -1,0 +1,4 @@
+- insert:
+    - id: memo
+      name: dsh-memo
+      config: {}

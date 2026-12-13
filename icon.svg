@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Sticky notes">
+  <rect x="8" y="8" width="48" height="48" rx="8" fill="#f0b429"/>
+  <path d="M56 34 34 56H16a8 8 0 0 1-8-8V8h48z" fill="#e6a51c"/>
+  <path d="M56 34 34 56V34z" fill="#f7cf6a"/>
+  <path d="M18 20h28M18 28h28M18 36h18" stroke="#4a3a12" stroke-width="3" stroke-linecap="round" opacity="0.55"/>
+</svg>

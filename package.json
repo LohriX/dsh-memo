@@ -1,0 +1,55 @@
+{
+  "name": "dsh-memo",
+  "version": "0.1.0",
+  "private": false,
+  "type": "module",
+  "description": "右侧栏便签：便签墙 + 会话备忘，本机 JSON 存储，可引用到输入框。",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "memo",
+    "sticky-notes",
+    "deepseek"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LohriX/dsh-memo.git"
+  },
+  "homepage": "https://github.com/LohriX/dsh-memo#readme",
+  "bugs": {
+    "url": "https://github.com/LohriX/dsh-memo/issues"
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.1"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ]
+    }
+  },
+  "license": "MIT"
+}
