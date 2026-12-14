@@ -1,6 +1,6 @@
 {
   "name": "dsh-memo",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": false,
   "type": "module",
   "description": "右侧栏便签：便签墙 + 会话备忘，本机 JSON 存储，可引用到输入框。",

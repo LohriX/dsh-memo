@@ -50,8 +50,10 @@ window.__ModuleLoader__.load({
 [data-memo-note][data-done] [data-memo-acts]{flex-direction:row}
 [data-memo-clamp]{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 [data-memo-more]{font-size:10.5px;color:var(--dsw-alias-brand-primary);cursor:pointer;background:none;border:0;padding:0;align-self:flex-start;line-height:1.2}
-[data-memo-stats]{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:6px;font-size:10.5px;color:var(--dsw-alias-label-secondary)}
-[data-memo-warn]{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:10.5px;color:var(--dsw-alias-state-warn-primary);line-height:1.5}
+[data-memo-stats]{display:flex;flex-wrap:wrap;gap:2px 7px;align-items:center;border-top:1px dashed var(--dsw-alias-border-l1);padding-top:4px;font-size:10.5px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+[data-memo-warn]{color:var(--dsw-alias-state-warn-primary)}
+[data-memo-mini]{margin-left:auto;font-size:10.5px;padding:2px 8px;border-radius:6px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap}
+[data-memo-mini]:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
 `
 
     const COST_LIMIT = 1
@@ -342,14 +344,14 @@ window.__ModuleLoader__.load({
         scope === 'session' && stats
           ? h('div', { 'data-memo-stats': '' },
               h('span', null, `${stats.turns} 轮 · ¥${stats.cost.toFixed(2)}`),
-              stats.folds ? h('span', null, `折叠 ${stats.folds} 次 · 省 ${fmtNum(stats.chars)} 字符`) : null,
-              stats.cacheHit != null ? h('span', null, `缓存命中 ${Math.round(stats.cacheHit * 100)}%`) : null,
-              h('button', { 'data-memo-btn': '', title: '把这组数字写成一条便签', onClick: writeReview }, '复盘'))
-          : null,
-        suggestCause
-          ? h('div', { 'data-memo-warn': '' },
-              h('span', null, `这个会话 ¥${stats.cost.toFixed(2)}、折叠 ${stats.folds} 次，多半花在输出体积上。`),
-              h('button', { 'data-memo-btn': '', onClick: writeCause }, '记归因'))
+              stats.folds ? h('span', null, `折叠 ${stats.folds} 次 · 省 ${fmtNum(stats.chars)}`) : null,
+              stats.cacheHit != null ? h('span', null, `命中 ${Math.round(stats.cacheHit * 100)}%`) : null,
+              suggestCause ? h('span', { 'data-memo-warn': '' }, '贵在输出体积') : null,
+              h('button', {
+                'data-memo-mini': '',
+                title: suggestCause ? '写一条成本归因便签' : '把这组数字写成一条复盘便签',
+                onClick: suggestCause ? writeCause : writeReview,
+              }, suggestCause ? '归因' : '复盘'))
           : null,
         h('div', { 'data-memo-hint': '' }, '点击正文可改字，⤴ 把这条引用进输入框，Ctrl+Enter 发送。'))
     }
