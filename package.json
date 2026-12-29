@@ -1,9 +1,9 @@
 {
   "name": "dsh-memo",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "private": false,
   "type": "module",
-  "description": "右侧栏便签：便签墙 + 会话备忘，本机 JSON 存储，可引用到输入框。",
+  "description": "右侧栏便签：便签墙 + 会话备忘，支持标签与按标签/关键词搜索；输入框命中便签关键词时给出提示并提醒模型先查便签墙。",
   "main": "index.js",
   "scripts": {
     "test": "node --test test/*.test.mjs"

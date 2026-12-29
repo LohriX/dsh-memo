@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Sticky notes",
-    "description": "A sticky-note wall and per-session memo tab in the right sidebar, with pin, search, six colors, done state, trash and Markdown export, plus one-click quoting into the composer. Notes are stored in a local JSON file, and a memo tool lets the agent read and write the wall.",
+    "description": "A sticky-note wall and per-session memo tab in the right sidebar, with pin, search, tags, six colors, done state, trash and Markdown export, plus one-click quoting into the composer. Typing a memo keyword in the composer shows a hint and reminds the agent to check the wall first.",
     "detail": "docs/DETAIL.md"
   }
 }

@@ -28,16 +28,22 @@ window.__ModuleLoader__.load({
 [data-memo-search]:focus{border-color:var(--dsw-alias-brand-primary)}
 [data-memo-new]{display:flex;flex-direction:column;gap:6px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;padding:7px 8px}
 [data-memo-input]{width:100%;box-sizing:border-box;resize:vertical;min-height:38px;max-height:140px;font:inherit;font-size:12.5px;line-height:1.5;padding:0;border:0;background:transparent;color:inherit;outline:none}
+[data-memo-tagsinput]{width:100%;box-sizing:border-box;font:inherit;font-size:11.5px;line-height:1.5;height:30px;padding:4px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:transparent;color:inherit;outline:none}
+[data-memo-tagsinput]:focus{border-color:var(--dsw-alias-brand-primary)}
 [data-memo-row]{display:flex;align-items:center;gap:6px}
 [data-memo-dot]{width:14px;height:14px;border-radius:50%;border:1px solid rgba(0,0,0,.15);cursor:pointer;padding:0}
 [data-memo-dot][data-on]{outline:2px solid var(--dsw-alias-label-primary);outline-offset:1px}
 [data-memo-list]{display:flex;flex-direction:column;gap:6px;overflow:auto;min-height:0;flex:1;padding-right:2px}
-[data-memo-note]{display:flex;gap:7px;border:1px solid var(--dsw-alias-border-l1);border-left-width:3px;border-radius:9px;padding:7px 8px;background:var(--dsw-alias-bg-layer-1)}
+[data-memo-note]{display:flex;flex-direction:row;align-items:flex-start;gap:7px;border:1px solid var(--dsw-alias-border-l1);border-left-width:3px;border-radius:9px;padding:7px 8px;background:transparent}
 [data-memo-note][data-pinned]{background:var(--dsw-alias-bg-layer-2)}
 [data-memo-note][data-done] [data-memo-text]{opacity:.5;text-decoration:line-through}
-[data-memo-main]{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+[data-memo-main]{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 [data-memo-text]{white-space:pre-wrap;word-break:break-word;line-height:1.55;cursor:text}
-[data-memo-acts]{display:flex;gap:2px;flex-direction:column;align-items:center}
+[data-memo-tags]{display:flex;flex-wrap:wrap;gap:4px}
+[data-memo-tag]{font-size:10.5px;line-height:1.4;padding:1px 6px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);cursor:pointer}
+[data-memo-tag]:hover{color:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary)}
+[data-memo-editbox]{display:flex;flex-direction:column;gap:5px}
+[data-memo-acts]{display:flex;gap:2px;flex-direction:column;align-items:center;flex:0 0 auto;margin-left:auto;align-self:flex-start}
 [data-memo-ico]{width:20px;height:20px;display:flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:12px;line-height:1;opacity:.65}
 [data-memo-ico]:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);opacity:1}
 [data-memo-ico][data-on]{opacity:1;color:var(--dsw-alias-brand-primary)}
@@ -54,6 +60,7 @@ window.__ModuleLoader__.load({
 [data-memo-warn]{color:var(--dsw-alias-state-warn-primary)}
 [data-memo-mini]{margin-left:auto;font-size:10.5px;padding:2px 8px;border-radius:6px;border:1px solid var(--dsw-alias-border-l1);background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap}
 [data-memo-mini]:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
+[data-memo-hit]{display:inline-flex;align-items:center;flex:0 0 auto;width:max-content;max-width:100%;box-sizing:border-box;margin:0 6px 2px auto;padding:0 6px;height:16px;line-height:14px;border:1px solid rgba(240,180,41,.4);border-radius:999px;background:rgba(240,180,41,.12);font-size:9.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--dsw-alias-label-secondary);cursor:pointer;font-family:inherit}
 `
 
     const COST_LIMIT = 1
@@ -62,6 +69,57 @@ window.__ModuleLoader__.load({
     function fmtNum(n) {
       const v = Number(n) || 0
       return v >= 10000 ? (v / 10000).toFixed(1) + ' 万' : String(v)
+    }
+
+    // ---- 标签 ----
+    const MAX_TAGS = 12
+    function normTags(input) {
+      const list = Array.isArray(input) ? input : typeof input === 'string' ? input.split(/[,，]/) : []
+      const out = []
+      for (const raw of list) {
+        if (typeof raw !== 'string') continue
+        const tag = raw.replace(/^#+/, '').trim().replace(/\s+/g, ' ').slice(0, 24)
+        if (!tag) continue
+        const key = tag.toLowerCase()
+        if (out.some((x) => x.toLowerCase() === key)) continue
+        out.push(tag)
+        if (out.length >= MAX_TAGS) break
+      }
+      return out
+    }
+
+    // ---- 关键词命中（与宿主侧同一套规则）----
+    const STOP_BIGRAMS = new Set([
+      '我们', '一个', '这个', '可以', '如果', '然后', '就是', '不是', '没有', '什么', '怎么', '因为', '所以',
+      '现在', '今天', '明天', '时候', '以及', '或者', '但是', '而且', '他们', '自己', '知道', '觉得', '应该',
+      '需要', '已经', '还是', '这样', '那样', '这里', '那里', '不要', '不能', '一下', '一些',
+    ])
+    function memoKeywords(note) {
+      const kws = new Set()
+      for (const t of note.tags || []) if (t.length >= 2) kws.add(t.toLowerCase())
+      const text = String(note.text || '')
+      for (const w of text.match(/[a-zA-Z][a-zA-Z0-9_-]{3,}/g) || []) kws.add(w.toLowerCase())
+      const cjk = text.replace(/[^\u4e00-\u9fff]+/g, ' ')
+      for (const seg of cjk.split(' ')) {
+        if (seg.length < 2) continue
+        if (seg.length <= 8) kws.add(seg)
+        for (let i = 0; i + 2 <= seg.length; i++) {
+          const bg = seg.slice(i, i + 2)
+          if (!STOP_BIGRAMS.has(bg)) kws.add(bg)
+        }
+      }
+      return [...kws]
+    }
+    function matchNotes(text, notes) {
+      const input = String(text || '').toLowerCase()
+      if (!input.trim()) return []
+      const hits = []
+      for (const n of notes) {
+        if (!n || n.scope !== 'wall' || n.deletedAt || n.done) continue
+        if (memoKeywords(n).some((k) => input.includes(k))) hits.push(n)
+        if (hits.length >= 5) break
+      }
+      return hits
     }
 
     async function api(body) {
@@ -113,8 +171,9 @@ window.__ModuleLoader__.load({
         b.createdAt - a.createdAt)
     }
 
-    function NoteEditor({ note, onSave, onCancel }) {
+    function NoteEditor({ note, onsave, oncancel }) {
       const [text, setText] = useState(note.text)
+      const [tags, setTags] = useState((note.tags || []).join(', '))
       const ref = useRef(null)
       useEffect(() => {
         const el = ref.current
@@ -122,29 +181,50 @@ window.__ModuleLoader__.load({
       }, [])
       const save = () => {
         const next = text.replace(/\s+$/, '')
-        if (next && next !== note.text) onSave(next)
-        else onCancel()
+        const nextTags = normTags(tags)
+        const tagsChanged = JSON.stringify(nextTags) !== JSON.stringify(note.tags || [])
+        if ((next && next !== note.text) || tagsChanged) onsave(next, nextTags)
+        else oncancel()
       }
-      return h('textarea', {
-        'data-memo-edit': '',
-        ref,
-        value: text,
-        onChange: (e) => setText(e.target.value),
-        onBlur: save,
-        onKeyDown: (e) => {
-          if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save() }
-          if (e.key === 'Escape') { e.preventDefault(); onCancel() }
+      return h('div', {
+        'data-memo-editbox': '',
+        onBlur: (e) => {
+          if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) save()
         },
-      })
+      }, [
+        h('textarea', {
+          'data-memo-edit': '',
+          ref,
+          value: text,
+          onChange: (e) => setText(e.target.value),
+          onKeyDown: (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save() }
+            if (e.key === 'Escape') { e.preventDefault(); oncancel() }
+          },
+        }),
+        h('input', {
+          'data-memo-tagsinput': '',
+          placeholder: '标签（逗号分隔，如：工作, 周会）',
+          value: tags,
+          onChange: (e) => setTags(e.target.value),
+          onKeyDown: (e) => {
+            if (e.key === 'Enter') { e.preventDefault(); save() }
+            if (e.key === 'Escape') { e.preventDefault(); oncancel() }
+          },
+        }),
+      ])
     }
 
     function buildMarkdown(scope, notes, sessionLabel) {
       const now = new Date()
       const stamp = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
       const live = sortNotes(notes.filter((n) => !n.deletedAt))
-      const lines = [`# ${scope === 'wall' ? '便签墙' : '本会话备忘'}${sessionLabel ? ' · ' + sessionLabel : ''}（${stamp}）`, '']
+      const lines = ['# ' + (scope === 'wall' ? '便签墙' : '本会话备忘') + (sessionLabel ? ' · ' + sessionLabel : '') + ` (${stamp})`, '']
       if (!live.length) lines.push('（空）')
-      for (const n of live) lines.push(`- ${n.done ? '[x]' : '[ ]'} ${n.text.replace(/\n/g, '\n  ')}`)
+      for (const n of live) {
+        const tags = (n.tags || []).map((t) => ' #' + t).join('')
+        lines.push('- ' + (n.done ? '[x]' : '[ ]') + ' ' + n.text.replace(/\n/g, '\n ') + tags)
+      }
       return lines.join('\n') + '\n'
     }
 
@@ -163,6 +243,7 @@ window.__ModuleLoader__.load({
       const [scope, setScope] = useState(initialScope || 'wall')
       const [query, setQuery] = useState('')
       const [draft, setDraft] = useState('')
+      const [draftTags, setDraftTags] = useState('')
       const [color, setColor] = useState('amber')
       const [editing, setEditing] = useState('')
       const [trash, setTrash] = useState(false)
@@ -219,7 +300,7 @@ window.__ModuleLoader__.load({
       const writeReview = async () => {
         if (!stats || !sessionId) return
         const stamp = new Date().toISOString().slice(0, 10)
-        const parts = [`${stats.turns} 轮`, `¥${stats.cost.toFixed(2)}`]
+        const parts = [`${stats.turns} 轮`, `$${stats.cost.toFixed(2)}`]
         if (stats.folds) parts.push(`折叠 ${stats.folds} 次省 ${fmtNum(stats.chars)} 字符`)
         if (stats.savedTokens) parts.push(`实测估算省 ${fmtNum(stats.savedTokens)} token`)
         if (stats.layers) parts.push(`L1/L2/L3 ${stats.layers.l1?.count || 0}/${stats.layers.l2?.count || 0}/${stats.layers.l3?.count || 0}`)
@@ -233,14 +314,24 @@ window.__ModuleLoader__.load({
         const stamp = new Date().toISOString().slice(0, 10)
         await write({
           op: 'add', scope: 'session', sessionId, color: 'gray',
-          text: `【成本归因】¥${stats.cost.toFixed(2)} · ${stats.turns} 轮 · 折叠 ${stats.folds} 次省 ${fmtNum(stats.chars)} 字符${stats.savedTokens ? ` · 实测估算省 ${fmtNum(stats.savedTokens)} token` : ''}${stats.braking ? ' · 物理刹车已触发' : ''}（${stamp}）\n建议：拆会话 / 查询只给结论 / 大文件用 offset 读`,
+          text: `【成本归因】${stamp} ${stats.cost.toFixed(2)} · ${stats.turns} 轮 · 折叠 ${stats.folds} 次省 ${fmtNum(stats.chars)} 字符${stats.savedTokens ? ' · 实测估算省 ' + fmtNum(stats.savedTokens) + ' token' : ''}${stats.braking ? ' · 物理刹车已触发' : ''}（${stamp}）\n建议：拆会话 / 查询只给结论 / 大文件用 offset 读`,
         })
       }
 
+      const q = query.trim().toLowerCase()
       const visible = notes.filter((n) => {
         if (scope === 'wall' ? n.scope !== 'wall' : !(n.scope === 'session' && n.sessionId === sessionId)) return false
-        if (trash ? !n.deletedAt : !!n.deletedAt) return false
-        if (query.trim() && !n.text.toLowerCase().includes(query.trim().toLowerCase())) return false
+        if (trash ? !n.deletedAt : Boolean(n.deletedAt)) return false
+        if (q) {
+          if (q.startsWith('#')) {
+            const tag = q.slice(1)
+            if (tag && !(n.tags || []).some((t) => t.toLowerCase().includes(tag))) return false
+          } else {
+            const inText = String(n.text).toLowerCase().includes(q)
+            const inTags = (n.tags || []).some((t) => t.toLowerCase().includes(q))
+            if (!inText && !inTags) return false
+          }
+        }
         return true
       })
       const shown = sortNotes(visible)
@@ -250,9 +341,9 @@ window.__ModuleLoader__.load({
       const submit = useCallback(async () => {
         const text = draft.replace(/\s+$/, '')
         if (!text.trim()) return
-        const ok = await write({ op: 'add', scope, sessionId: scope === 'session' ? sessionId : undefined, text, color })
-        if (ok) setDraft('')
-      }, [draft, scope, sessionId, color, write])
+        const ok = await write({ op: 'add', scope, sessionId: scope === 'session' ? sessionId : undefined, text, tags: normTags(draftTags), color })
+        if (ok) { setDraft(''); setDraftTags('') }
+      }, [draft, draftTags, scope, sessionId, color, write])
 
       const quote = useCallback((note) => {
         try {
@@ -274,13 +365,14 @@ window.__ModuleLoader__.load({
           h('button', { 'data-memo-tab': '', 'data-on': scope === 'session' ? '' : undefined, onClick: () => { setScope('session'); setTrash(false) } }, '本会话'),
           h('span', { 'data-memo-count': '' }, trash ? `回收站 ${trashCount}` : `${liveCount} 条`),
           h('button', { 'data-memo-btn': '', title: '导出 Markdown', onClick: exportMd }, '导出'),
-          h('button', { 'data-memo-btn': '', 'data-on': trash ? '' : undefined, title: '回收站', onClick: () => setTrash(!trash) }, '回收站')),
-        h('input', {
-          'data-memo-search': '',
-          placeholder: '搜索便签…',
-          value: query,
-          onChange: (e) => setQuery(e.target.value),
-        }),
+          h('button', { 'data-memo-btn': '', 'data-on': trash ? '' : undefined, title: '回收站', onClick: () => setTrash(!trash) }, '回收站'),
+          h('input', {
+            'data-memo-search': '',
+            placeholder: '搜索便签（#标签 或关键词）…',
+            value: query,
+            onChange: (e) => setQuery(e.target.value),
+          }),
+        ),
         !trash && h('div', { 'data-memo-new': '' },
           h('textarea', {
             'data-memo-input': '',
@@ -292,6 +384,12 @@ window.__ModuleLoader__.load({
               if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); submit() }
             },
           }),
+          h('input', {
+            'data-memo-tagsinput': '',
+            placeholder: '标签（逗号分隔，如：工作, 周会）',
+            value: draftTags,
+            onChange: (e) => setDraftTags(e.target.value),
+          }),
           h('div', { 'data-memo-row': '' },
             COLORS.map((c) => h('button', {
               key: c,
@@ -302,23 +400,24 @@ window.__ModuleLoader__.load({
               onClick: () => setColor(c),
             })),
             h('span', { style: { flex: 1 } }),
-            h('button', { 'data-memo-btn': '', 'data-primary': '', disabled: !draft.trim(), onClick: submit }, '添加'))),
+            h('button', { 'data-memo-btn': '', 'data-primary': '', disabled: !draft.trim(), onClick: submit }, '添加')),
+        ),
         error ? h('div', { 'data-memo-err': '' }, error) : null,
         h('div', { 'data-memo-list': '' },
           loading ? h('div', { 'data-memo-empty': '' }, '读取中…')
-            : !shown.length ? h('div', { 'data-memo-empty': '' }, trash ? '回收站是空的' : query.trim() ? '没有匹配的便签' : scope === 'wall' ? '便签墙还是空的，上面写一条' : '这个会话还没有备忘')
-              : shown.map((n) => h('div', {
-                  key: n.id,
-                  'data-memo-note': '',
-                  'data-pinned': n.pinned ? '' : undefined,
-                  'data-done': n.done ? '' : undefined,
-                  style: { borderLeftColor: COLOR_HEX[n.color] || COLOR_HEX.amber },
-                },
+            : !shown.length ? h('div', { 'data-memo-empty': '' }, trash ? '回收站是空的' : q ? '没有匹配的便签' : scope === 'wall' ? '便签墙还是空的，上面写一条' : '这个会话还没有备忘')
+            : shown.map((n) => h('div', {
+                key: n.id,
+                'data-memo-note': '',
+                'data-pinned': n.pinned ? '' : undefined,
+                'data-done': n.done ? '' : undefined,
+                style: { borderLeftColor: COLOR_HEX[n.color] || COLOR_HEX.amber },
+              },
                 h('div', { 'data-memo-main': '' },
                   editing === n.id
                     ? h(NoteEditor, {
                         note: n,
-                        onSave: async (text) => { setEditing(''); await write({ op: 'update', id: n.id, text }) },
+                        onSave: async (text, tags) => { setEditing(''); await write({ op: 'update', id: n.id, text, tags }) },
                         onCancel: () => setEditing(''),
                       })
                     : h(React.Fragment, null,
@@ -337,23 +436,35 @@ window.__ModuleLoader__.load({
                               'data-memo-more': '',
                               onClick: (e) => { e.stopPropagation(); toggleOpen(n.id) },
                             }, openIds[n.id] ? '收起' : '展开')
-                          : null)),
-                h('div', { 'data-memo-acts': '' },
-                  trash
-                    ? h(React.Fragment, null,
-                        h('button', { 'data-memo-ico': '', title: '恢复', onClick: () => write({ op: 'restore', id: n.id }) }, '↩'),
-                        h('button', { 'data-memo-ico': '', title: '永久删除', onClick: () => write({ op: 'purge', id: n.id }) }, '✕'))
-                    : h(React.Fragment, null,
-                        h('button', { 'data-memo-ico': '', title: '编辑', onClick: () => setEditing(n.id) }, '✎'),
-                        h('button', { 'data-memo-ico': '', 'data-on': n.pinned ? '' : undefined, title: n.pinned ? '取消置顶' : '置顶', onClick: () => write({ op: 'update', id: n.id, pinned: !n.pinned }) }, '📌'),
-                        h('button', { 'data-memo-ico': '', 'data-on': n.done ? '' : undefined, title: n.done ? '取消完成' : '标记完成', onClick: () => write({ op: 'update', id: n.id, done: !n.done }) }, '✓'),
-                        h('button', { 'data-memo-ico': '', title: '引用到输入框', onClick: () => quote(n) }, '⤴'),
-                        h('button', { 'data-memo-ico': '', title: '移入回收站', onClick: () => write({ op: 'remove', id: n.id }) }, '🗑'))))),
-          trash && trashCount ? h('button', { 'data-memo-btn': '', style: { alignSelf: 'center' }, onClick: () => write({ op: 'emptyTrash' }) }, '清空回收站') : null),
+                          : null,
+                        (n.tags || []).length ? h('div', { 'data-memo-tags': '' },
+                          (n.tags || []).map((t) => h('button', {
+                            key: t,
+                            'data-memo-tag': '',
+                            title: '按此标签筛选',
+                            onClick: (e) => { e.stopPropagation(); setQuery('#' + t) },
+                          }, '#' + t))) : null,
+                        h('div', { 'data-memo-acts': '' },
+                          trash
+                            ? h(React.Fragment, null,
+                                h('button', { 'data-memo-ico': '', title: '恢复', onClick: () => write({ op: 'restore', id: n.id }) }, '↩'),
+                                h('button', { 'data-memo-ico': '', title: '永久删除', onClick: () => write({ op: 'purge', id: n.id }) }, '✕'))
+                            : h(React.Fragment, null,
+                                h('button', { 'data-memo-ico': '', title: '编辑', onClick: () => setEditing(n.id) }, '✎'),
+                                h('button', { 'data-memo-ico': '', 'data-on': n.pinned ? '' : undefined, title: n.pinned ? '取消置顶' : '置顶', onClick: () => write({ op: 'update', id: n.id, pinned: !n.pinned }) }, '📌'),
+                                h('button', { 'data-memo-ico': '', 'data-on': n.done ? '' : undefined, title: n.done ? '取消完成' : '标记完成', onClick: () => write({ op: 'update', id: n.id, done: !n.done }) }, '✓'),
+                                h('button', { 'data-memo-ico': '', title: '引用到输入框', onClick: () => quote(n) }, '❞'),
+                                h('button', { 'data-memo-ico': '', title: '移入回收站', onClick: () => write({ op: 'remove', id: n.id }) }, '🗑')),
+                        ),
+                      ),
+                ))
+          ),
+          trash && trashCount ? h('button', { 'data-memo-btn': '', style: { alignSelf: 'center' }, onClick: () => write({ op: 'emptyTrash' }) }, '清空回收站') : null,
+        ),
         scope === 'session' && stats
           ? h('div', { 'data-memo-stats': '' },
-              h('span', null, `${stats.turns} 轮 · ¥${stats.cost.toFixed(2)}`),
-              stats.folds ? h('span', null, `折叠 ${stats.folds} 次 · 省 ${fmtNum(stats.chars)}`) : null,
+              h('span', null, `${stats.turns} 轮 · $${stats.cost.toFixed(2)}`),
+              stats.folds ? h('span', null, `折叠 ${stats.folds} 次 · 省 ${fmtNum(stats.chars)} 字符`) : null,
               stats.savedTokens ? h('span', null, `实测估算省 ${fmtNum(stats.savedTokens)} token`) : null,
               stats.layers ? h('span', null, `L1/L2/L3 ${stats.layers.l1?.count || 0}/${stats.layers.l2?.count || 0}/${stats.layers.l3?.count || 0}`) : null,
               stats.braking ? h('span', null, '物理刹车已触发') : null,
@@ -365,14 +476,40 @@ window.__ModuleLoader__.load({
                 onClick: suggestCause ? writeCause : writeReview,
               }, suggestCause ? '归因' : '复盘'))
           : null,
-        h('div', { 'data-memo-hint': '' }, '点击正文可改字，⤴ 把这条引用进输入框，Ctrl+Enter 发送。'))
+        h('div', { 'data-memo-hint': '' }, '点击正文可改字，❞ 把这条引用进输入框，Ctrl+Enter 发送。'))
     }
 
-    function Icon() {
-      return h('svg', { viewBox: '0 0 16 16', width: 15, height: 15, 'aria-hidden': true, style: { display: 'block' } },
-        h('path', { d: 'M3.5 2h7l2.5 2.5v9.5h-9.5z', fill: 'none', stroke: 'currentColor', strokeWidth: 1.2, strokeLinejoin: 'round' }),
-        h('path', { d: 'M5.5 6.5h5M5.5 9h5M5.5 11.5h3', stroke: 'currentColor', strokeWidth: 1.1, strokeLinecap: 'round' }))
+    // ---- 输入框关键词命中提示：挂在官方 conversation.composer.dock 子槽里 ----
+    function DockHint(props) {
+      const [notes, setNotes] = useState([])
+      const input = props && typeof props.useInput === 'function' ? props.useInput((s) => s) : null
+      const draft = input && typeof input.draft === 'string' ? input.draft : ''
+      useEffect(() => {
+        let alive = true
+        const load = async () => {
+          try {
+            const res = await fetch('/memo/api', { credentials: 'same-origin' })
+            const json = await res.json().catch(() => null)
+            if (alive && json && json.ok) setNotes(json.notes || [])
+          } catch { /* 网络失败时下个轮询再试 */ }
+        }
+        load()
+        const timer = setInterval(load, 4000)
+        return () => { alive = false; clearInterval(timer) }
+      }, [])
+      const hits = draft.trim() ? matchNotes(draft, notes) : []
+      if (!hits.length) return null
+      const first = hits[0]
+      const label = first.tags && first.tags.length ? '#' + first.tags[0] : String(first.text).replace(/\s+/g, ' ').slice(0, 10)
+      const tip = hits.map((n) => '· ' + String(n.text).replace(/\s+/g, ' ').slice(0, 80) + (n.tags && n.tags.length ? ' #' + n.tags.join(' #') : '')).join('\n')
+      return h('button', {
+        type: 'button',
+        'data-memo-hit': '',
+        title: tip,
+        onClick: () => { if (typeof props.onOpen === 'function') props.onOpen() },
+      }, `便签 ${hits.length}`)
     }
+
 
     return {
       inject: ['slots', 'sidebarRightTabs', 'sidebarRight'],
@@ -385,6 +522,7 @@ window.__ModuleLoader__.load({
 
         const slots = (typeof ctx.get === 'function' ? ctx.get('slots') : undefined) || ctx.slots
         if (!slots) return
+        console.log('[dsh-memo] slots ready', Boolean(slots))
 
         const tabs = ctx.sidebarRightTabs
         const right = ctx.sidebarRight
@@ -431,6 +569,15 @@ window.__ModuleLoader__.load({
             name: 'conversation.session.header.utilities', id: 'dsh-memo', order: 60, label: '便签',
           }, HeaderButton)), 'dsh-memo: 头部按钮')
         } catch (error) { console.warn('dsh-memo: 头部按钮注册失败', error) }
+
+        // 输入框（composer）内的关键词命中提示条
+        try {
+          ctx.effect(() => slots.inject('conversation.composer.dock', () => slots.register({
+            name: 'conversation.composer.dock',
+            id: 'dsh-memo-hit',
+            order: 40,
+          }, (props) => h(DockHint, { ...props, onOpen: openTab }))), 'dsh-memo: 输入框关键词提示')
+        } catch (error) { console.warn('dsh-memo: 输入框提示注册失败', error) }
 
         if (!tabs) console.warn('dsh-memo: 右侧栏标签服务不可用，标签页不会出现')
         if (!right) console.warn('dsh-memo: 右侧栏导航服务不可用')
