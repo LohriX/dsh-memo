@@ -194,6 +194,12 @@ window.__ModuleLoader__.load({
             if (json2 && json2.ok) {
               out.folds = Number(json2.stats?.session?.folds ?? 0)
               out.chars = Number(json2.stats?.session?.chars ?? 0)
+              out.savedTokens = Number(json2.stats?.session?.measuredTokensSaved) || Number(json2.stats?.session?.tokensSaved) || 0
+              out.layers = json2.layers || null
+              out.braking = Boolean(json2.braking && json2.braking.brake)
+              if (out.cacheHit == null && json2.live && Number.isFinite(Number(json2.live.cacheHitRate))) {
+                out.cacheHit = Number(json2.live.cacheHitRate)
+              }
             }
           } catch { /* 没装节俭：留 0 */ }
           if (alive) setStats(out)
@@ -215,6 +221,9 @@ window.__ModuleLoader__.load({
         const stamp = new Date().toISOString().slice(0, 10)
         const parts = [`${stats.turns} 轮`, `¥${stats.cost.toFixed(2)}`]
         if (stats.folds) parts.push(`折叠 ${stats.folds} 次省 ${fmtNum(stats.chars)} 字符`)
+        if (stats.savedTokens) parts.push(`实测估算省 ${fmtNum(stats.savedTokens)} token`)
+        if (stats.layers) parts.push(`L1/L2/L3 ${stats.layers.l1?.count || 0}/${stats.layers.l2?.count || 0}/${stats.layers.l3?.count || 0}`)
+        if (stats.braking) parts.push('物理刹车已触发')
         if (stats.cacheHit != null) parts.push(`缓存命中 ${Math.round(stats.cacheHit * 100)}%`)
         await write({ op: 'add', scope: 'session', sessionId, color: 'blue', text: `【成本复盘】${parts.join(' · ')}（${stamp}）\n原因：` })
       }
@@ -224,7 +233,7 @@ window.__ModuleLoader__.load({
         const stamp = new Date().toISOString().slice(0, 10)
         await write({
           op: 'add', scope: 'session', sessionId, color: 'gray',
-          text: `【成本归因】¥${stats.cost.toFixed(2)} · ${stats.turns} 轮 · 折叠 ${stats.folds} 次省 ${fmtNum(stats.chars)} 字符（${stamp}）\n建议：拆会话 / 查询只给结论 / 大文件用 offset 读`,
+          text: `【成本归因】¥${stats.cost.toFixed(2)} · ${stats.turns} 轮 · 折叠 ${stats.folds} 次省 ${fmtNum(stats.chars)} 字符${stats.savedTokens ? ` · 实测估算省 ${fmtNum(stats.savedTokens)} token` : ''}${stats.braking ? ' · 物理刹车已触发' : ''}（${stamp}）\n建议：拆会话 / 查询只给结论 / 大文件用 offset 读`,
         })
       }
 
@@ -345,6 +354,9 @@ window.__ModuleLoader__.load({
           ? h('div', { 'data-memo-stats': '' },
               h('span', null, `${stats.turns} 轮 · ¥${stats.cost.toFixed(2)}`),
               stats.folds ? h('span', null, `折叠 ${stats.folds} 次 · 省 ${fmtNum(stats.chars)}`) : null,
+              stats.savedTokens ? h('span', null, `实测估算省 ${fmtNum(stats.savedTokens)} token`) : null,
+              stats.layers ? h('span', null, `L1/L2/L3 ${stats.layers.l1?.count || 0}/${stats.layers.l2?.count || 0}/${stats.layers.l3?.count || 0}`) : null,
+              stats.braking ? h('span', null, '物理刹车已触发') : null,
               stats.cacheHit != null ? h('span', null, `命中 ${Math.round(stats.cacheHit * 100)}%`) : null,
               suggestCause ? h('span', { 'data-memo-warn': '' }, '贵在输出体积') : null,
               h('button', {
