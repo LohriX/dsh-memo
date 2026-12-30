@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Sticky notes",
-    "description": "A sticky-note wall and per-session memo tab in the right sidebar, with pin, search, tags, six colors, done state, trash and Markdown export, plus one-click quoting into the composer. Typing a memo keyword in the composer shows a hint and reminds the agent to check the wall first.",
+    "description": "A sticky-note wall and per-session memo tab in the right sidebar, with pin, search, tags, six colors, done state, trash, Markdown export, one-click quoting into the composer, and one-click moves between the wall and the current session. The agent's memo tool now adds notes to the current session by default, and keyword hints cover both the wall and the current session.",
     "detail": "docs/DETAIL.md"
   }
 }

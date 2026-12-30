@@ -1,9 +1,9 @@
 {
   "name": "dsh-memo",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": false,
   "type": "module",
-  "description": "右侧栏便签：便签墙 + 会话备忘，支持标签与按标签/关键词搜索；输入框命中便签关键词时给出提示并提醒模型先查便签墙。",
+  "description": "右侧栏便签：便签墙 + 会话备忘，支持标签与按标签/关键词搜索、在便签墙与本会话之间互移；memo 工具默认把自动便签写进当前会话，输入框/模型关键词提醒覆盖便签墙与当前会话。",
   "main": "index.js",
   "scripts": {
     "test": "node --test test/*.test.mjs"

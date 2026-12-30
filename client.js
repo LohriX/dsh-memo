@@ -47,6 +47,7 @@ window.__ModuleLoader__.load({
 [data-memo-ico]{width:20px;height:20px;display:flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;font-size:12px;line-height:1;opacity:.65}
 [data-memo-ico]:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);opacity:1}
 [data-memo-ico][data-on]{opacity:1;color:var(--dsw-alias-brand-primary)}
+[data-memo-ico]:disabled{opacity:.3;cursor:not-allowed}
 [data-memo-err]{font-size:11.5px;color:var(--dsw-alias-state-error-primary)}
 [data-memo-empty]{font-size:11.5px;color:var(--dsw-alias-label-secondary);text-align:center;padding:18px 6px;line-height:1.6}
 [data-memo-edit]{width:100%;box-sizing:border-box;font:inherit;font-size:12.5px;line-height:1.55;resize:vertical;min-height:44px;border:1px solid var(--dsw-alias-brand-primary);border-radius:6px;background:transparent;color:inherit;padding:4px 6px;outline:none}
@@ -110,16 +111,31 @@ window.__ModuleLoader__.load({
       }
       return [...kws]
     }
-    function matchNotes(text, notes) {
+    function matchNotes(text, notes, sessionId) {
       const input = String(text || '').toLowerCase()
       if (!input.trim()) return []
       const hits = []
       for (const n of notes) {
-        if (!n || n.scope !== 'wall' || n.deletedAt || n.done) continue
+        if (!n || n.deletedAt || n.done) continue
+        const inScope = n.scope === 'wall' || (n.scope === 'session' && sessionId && n.sessionId === sessionId)
+        if (!inScope) continue
         if (memoKeywords(n).some((k) => input.includes(k))) hits.push(n)
         if (hits.length >= 5) break
       }
       return hits
+    }
+
+    // ---- 面板作用域请求：输入框提示条点击后，让已挂载或新挂载的 MemoView 切到对应页 ----
+    const scopeRequests = new Set()
+    let pendingScope = null
+    function requestMemoScope(scope) {
+      pendingScope = scope
+      for (const fn of scopeRequests) fn(scope)
+    }
+    function takePendingScope() {
+      const scope = pendingScope
+      pendingScope = null
+      return scope
     }
 
     async function api(body) {
@@ -150,7 +166,14 @@ window.__ModuleLoader__.load({
           setLoading(false)
         }
       }, [])
-      useEffect(() => { load() }, [load])
+      useEffect(() => {
+        load()
+        // 轮询：agent 自动写进便签后，已打开的便签面板也能及时看到新便签。
+        const timer = setInterval(() => {
+          if (document.visibilityState !== 'hidden') load()
+        }, 4000)
+        return () => clearInterval(timer)
+      }, [load])
       const write = useCallback(async (body) => {
         try {
           setNotes(await api(body))
@@ -240,7 +263,7 @@ window.__ModuleLoader__.load({
     function MemoView(props) {
       const { sessionId, inputActions, initialScope } = props
       const { notes, error, loading, write } = useNotes()
-      const [scope, setScope] = useState(initialScope || 'wall')
+      const [scope, setScope] = useState(() => takePendingScope() || initialScope || 'wall')
       const [query, setQuery] = useState('')
       const [draft, setDraft] = useState('')
       const [draftTags, setDraftTags] = useState('')
@@ -250,6 +273,14 @@ window.__ModuleLoader__.load({
       const [openIds, setOpenIds] = useState({})
       const [stats, setStats] = useState(null)
       const sessionKey = scope === 'session' ? sessionId : ''
+
+      useEffect(() => {
+        const listener = (next) => {
+          if (next === 'wall' || next === 'session') { setTrash(false); setScope(next) }
+        }
+        scopeRequests.add(listener)
+        return () => { scopeRequests.delete(listener) }
+      }, [])
 
       // 本会话的成本与节俭收益：两个插件都提供只读快照，装没装都能跑。
       useEffect(() => {
@@ -354,6 +385,15 @@ window.__ModuleLoader__.load({
         } catch { /* 输入框不可写时静默 */ }
       }, [inputActions])
 
+      const moveNote = useCallback(async (note) => {
+        if (note.scope === 'wall') {
+          if (!sessionId) return
+          await write({ op: 'move', id: note.id, to: 'session', sessionId })
+        } else {
+          await write({ op: 'move', id: note.id, to: 'wall' })
+        }
+      }, [sessionId, write])
+
       const exportMd = () => {
         const label = scope === 'session' ? String(sessionId || '').slice(0, 8) : ''
         download(`memo-${scope}-${new Date().toISOString().slice(0, 10)}.md`, buildMarkdown(scope, visible, label))
@@ -453,6 +493,13 @@ window.__ModuleLoader__.load({
                                 h('button', { 'data-memo-ico': '', title: '编辑', onClick: () => setEditing(n.id) }, '✎'),
                                 h('button', { 'data-memo-ico': '', 'data-on': n.pinned ? '' : undefined, title: n.pinned ? '取消置顶' : '置顶', onClick: () => write({ op: 'update', id: n.id, pinned: !n.pinned }) }, '📌'),
                                 h('button', { 'data-memo-ico': '', 'data-on': n.done ? '' : undefined, title: n.done ? '取消完成' : '标记完成', onClick: () => write({ op: 'update', id: n.id, done: !n.done }) }, '✓'),
+                                h('button', {
+                                  'data-memo-ico': '',
+                                  'data-memo-move': '',
+                                  title: n.scope === 'wall' ? (sessionId ? '移到本会话便签' : '移到本会话便签（当前没有在屏会话）') : '移到便签墙',
+                                  disabled: n.scope === 'wall' && !sessionId,
+                                  onClick: () => { void moveNote(n) },
+                                }, '⇄'),
                                 h('button', { 'data-memo-ico': '', title: '引用到输入框', onClick: () => quote(n) }, '❞'),
                                 h('button', { 'data-memo-ico': '', title: '移入回收站', onClick: () => write({ op: 'remove', id: n.id }) }, '🗑')),
                         ),
@@ -476,7 +523,7 @@ window.__ModuleLoader__.load({
                 onClick: suggestCause ? writeCause : writeReview,
               }, suggestCause ? '归因' : '复盘'))
           : null,
-        h('div', { 'data-memo-hint': '' }, '点击正文可改字，❞ 把这条引用进输入框，Ctrl+Enter 发送。'))
+        h('div', { 'data-memo-hint': '' }, '点击正文可改字，⇄ 把便签在便签墙与本会话之间移动，❞ 把这条引用进输入框，Ctrl+Enter 发送。'))
     }
 
     // ---- 输入框关键词命中提示：挂在官方 conversation.composer.dock 子槽里 ----
@@ -497,16 +544,18 @@ window.__ModuleLoader__.load({
         const timer = setInterval(load, 4000)
         return () => { alive = false; clearInterval(timer) }
       }, [])
-      const hits = draft.trim() ? matchNotes(draft, notes) : []
+      const hits = draft.trim() ? matchNotes(draft, notes, props.sessionId) : []
       if (!hits.length) return null
       const first = hits[0]
       const label = first.tags && first.tags.length ? '#' + first.tags[0] : String(first.text).replace(/\s+/g, ' ').slice(0, 10)
-      const tip = hits.map((n) => '· ' + String(n.text).replace(/\s+/g, ' ').slice(0, 80) + (n.tags && n.tags.length ? ' #' + n.tags.join(' #') : '')).join('\n')
+      const tip = hits.map((n) => '· [' + (n.scope === 'session' ? '本会话' : '便签墙') + '] ' + String(n.text).replace(/\s+/g, ' ').slice(0, 80) + (n.tags && n.tags.length ? ' #' + n.tags.join(' #') : '')).join('\n')
       return h('button', {
         type: 'button',
         'data-memo-hit': '',
         title: tip,
-        onClick: () => { if (typeof props.onOpen === 'function') props.onOpen() },
+        onClick: () => {
+          if (typeof props.onOpen === 'function') props.onOpen(hits.some((n) => n.scope === 'session') ? 'session' : 'wall')
+        },
       }, `便签 ${hits.length}`)
     }
 
@@ -526,7 +575,8 @@ window.__ModuleLoader__.load({
 
         const tabs = ctx.sidebarRightTabs
         const right = ctx.sidebarRight
-        const openTab = () => {
+        const openTab = (scope) => {
+          if (scope === 'wall' || scope === 'session') requestMemoScope(scope)
           try {
             const service = ctx.sidebarRight
             if (service && typeof service.openTab === 'function') service.openTab('dsh-memo')
@@ -561,7 +611,7 @@ window.__ModuleLoader__.load({
             width: 26, height: 26, borderRadius: 7, border: '1px solid transparent',
             background: 'transparent', color: 'var(--dsw-alias-label-secondary)', cursor: 'pointer',
           },
-          onClick: openTab,
+          onClick: () => openTab(),
         }, h(Icon))
 
         try {
